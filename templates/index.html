@@ -305,7 +305,7 @@
   <div class="layout">
     <header>
       <h1>TenderCrawler<span class="version-badge">v{{ version }}</span></h1>
-      <p>支持 cebpub / ccgp 两站抓取、结果对比与招标时间解析</p>
+      <p>支持中国五矿集团供应链管理平台抓取、结果对比与招标时间解析</p>
     </header>
 
     <form id="crawlForm">
@@ -321,6 +321,8 @@
         <div class="chips" id="keywordChips"></div>
         <label class="field" for="customKeywords">自定义关键词（每行一个）</label>
         <textarea id="customKeywords" placeholder="例如：&#10;渗透测试&#10;代码审计&#10;漏洞扫描"></textarea>
+        <label class="field" for="buyerInput">发布单位（每行一个，可留空）</label>
+        <textarea id="buyerInput" placeholder="例如：&#10;中冶天工&#10;青海盐湖"></textarea>
       </section>
 
       <section>
@@ -345,7 +347,6 @@
           </div>
         </div>
         <div class="options">
-          <label><input type="checkbox" id="strictFilter" checked /> 标题二次过滤（仅保留安全/密评相关）</label>
           <label>每组合最多页数 <input type="number" id="maxPages" min="1" placeholder="不限" style="width:5rem" /></label>
           <label>请求间隔(秒) <input type="number" id="delay" value="0.8" min="0.3" step="0.1" style="width:4rem" /></label>
         </div>
@@ -484,12 +485,8 @@
         document.getElementById("delay").value = site.default_delay;
       }
       const hint = document.getElementById("siteHint");
-      if (site.id === "ccgp") {
-        hint.textContent = "中国政府采购网响应较慢且易限流，建议请求间隔 ≥4 秒、少选关键词；单次抓取可加「最多页数」限制。标题链接直达公告详情；「招标时间」标签可解析文件获取与投标截止时间。";
-        document.getElementById("delay").value = Math.max(site.default_delay || 3, 4);
-        hint.style.display = "block";
-      } else if (site.id === "cebpub") {
-        hint.textContent = "招标投标公共服务平台 JSON 接口，默认间隔 0.8 秒。详情经加密中转页打开；「招标时间」标签通过 findDetail.do 解析文件获取与投标截止时间。";
+      if (site.id === "minmetals") {
+        hint.textContent = "中国五矿集团供应链管理平台：WAF 敏感，建议请求间隔 ≥6 秒、少选关键词；单次抓取可加「最多页数」限制。标题链接打开平台公告页；「招标时间」标签可解析文件获取与投标截止时间。";
         hint.style.display = "block";
       } else {
         hint.style.display = "none";
@@ -542,6 +539,13 @@
       return [...new Set([...fromChips, ...custom])];
     }
 
+    function collectBuyer() {
+      return document.getElementById("buyerInput").value
+        .split(/\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
     function collectTypes() {
       return [...document.querySelectorAll('#typeChips input:checked')].map(i => i.value);
     }
@@ -567,9 +571,10 @@
     document.getElementById("crawlForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const keywords = collectKeywords();
+      const buyer = collectBuyer();
       const business_types = collectTypes();
       if (!selectedSiteId) { alert("请选择目标网站"); return; }
-      if (!keywords.length) { alert("请至少选择一个或输入一个关键词"); return; }
+      if (!keywords.length && !buyer.length) { alert("请至少选择一个关键词或填写发布单位"); return; }
       const site = sites.find(s => s.id === selectedSiteId);
       const allowedTypes = new Set(site?.business_types || []);
       const validTypes = business_types.filter(t => allowedTypes.has(t));
@@ -586,8 +591,8 @@
       const payload = {
         site_id: selectedSiteId,
         keywords,
+        buyer,
         business_types: validTypes,
-        strict_filter: document.getElementById("strictFilter").checked,
         date_start: document.getElementById("dateStart").value,
         date_stop: document.getElementById("dateStop").value,
         delay: delayInput > 0 ? delayInput : (site?.default_delay || 0.8),
@@ -663,7 +668,7 @@
       const slice = (rows || []).slice(0, 100);
       tbody.innerHTML = slice.map((r) => `
         <tr>
-          <td class="title">${escapeHtml(r.title || "—")}</td>
+          <td class="title">${r.portal_url ? `<a href="${escapeHtml(r.portal_url)}" target="_blank" rel="noopener">${escapeHtml(r.title || "—")}</a>` : escapeHtml(r.title || "—")}</td>
           <td>${(r.categories || []).map(c => `<span class="badge">${escapeHtml(c)}</span>`).join("")}</td>
           <td>${escapeHtml(r.business_type || "—")}</td>
           <td>${escapeHtml(r.region || "—")}</td>
@@ -729,7 +734,7 @@
 
       tbody.innerHTML = rows.slice(0, 200).map((r) => `
         <tr>
-          <td class="title" title="${escapeAttr(r.title || "")}">${escapeHtml(r.title || "—")}</td>
+          <td class="title"><a href="/detail/open?job_id=${escapeAttr(currentJobId)}&index=${r.index}" target="_blank" rel="noopener" title="${escapeAttr(r.title || "")}">${escapeHtml(r.title || "—")}</a></td>
           <td>${escapeHtml(r.business_type || "—")}</td>
           <td>${escapeHtml(r.doc_get_time || "—")}</td>
           <td>${escapeHtml(r.bid_submit_time || "—")}</td>
@@ -867,7 +872,7 @@
       tbody.innerHTML = rows.map((r, i) => `
         <tr>
           <td class="title">
-            <a href="/detail/open?job_id=${escapeAttr(currentJobId)}&index=${i}" target="_blank" rel="noopener" title="${escapeAttr(r.title)}">
+            <a href="/detail/view?job_id=${escapeAttr(currentJobId)}&index=${i}" title="${escapeAttr(r.title)}">
               ${escapeHtml(r.title)}
             </a>
           </td>
@@ -887,9 +892,9 @@
     document.getElementById("resetBtn").addEventListener("click", () => {
       if (sites.length) selectSite(sites[0].id);
       document.getElementById("customKeywords").value = "";
+      document.getElementById("buyerInput").value = "";
       document.getElementById("dateStart").value = "";
       document.getElementById("dateStop").value = "";
-      document.getElementById("strictFilter").checked = true;
       document.getElementById("maxPages").value = "";
       document.getElementById("delay").value = "0.8";
       document.getElementById("statusBar").className = "status-bar";

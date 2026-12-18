@@ -24,8 +24,8 @@ from http_utils import parse_json_response
 from records import TenderRecord, classify_title
 from sites.registry import SiteConfig, get_site
 
-DEFAULT_KEYWORDS = list(get_site("cebpub").default_keywords)
-BUSINESS_TYPES = list(get_site("cebpub").business_types)
+DEFAULT_KEYWORDS = list(get_site("minmetals").default_keywords)
+BUSINESS_TYPES = list(get_site("minmetals").business_types)
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -361,6 +361,11 @@ def create_crawler(site_id: str, **kwargs):
         kwargs.setdefault("timeout", DEFAULT_TIMEOUT)
         kwargs.setdefault("delay_seconds", site.default_delay)
         return CcgpCrawler(site, **kwargs)
+    if site.adapter == "minmetals":
+        from sites.minmetals_crawler import MinmetalsCrawler
+
+        kwargs.setdefault("delay_seconds", site.default_delay)
+        return MinmetalsCrawler(site, **kwargs)
     return CebpubCrawler(site, **kwargs)
 
 
@@ -385,17 +390,22 @@ def run_crawl(
     strict_filter: bool = True,
     date_start: str = "",
     date_stop: str = "",
+    buyer: list[str] | None = None,
     max_pages: int | None = None,
     page_size: int = 50,
     delay: float = 0,
     on_progress: callable | None = None,
     log: callable | None = None,
 ) -> list[TenderRecord]:
+    site = get_site(site_id)
     business_types = normalize_business_types(site_id, business_types)
     crawler_kwargs: dict = {"page_size": page_size}
     if delay > 0:
         crawler_kwargs["delay_seconds"] = delay
     crawler = create_crawler(site_id, **crawler_kwargs)
+    crawl_kwargs: dict = {}
+    if buyer and site.adapter == "minmetals":
+        crawl_kwargs["buyer"] = buyer
     return crawler.crawl(
         keywords=keywords,
         business_types=business_types,
@@ -405,6 +415,7 @@ def run_crawl(
         max_pages=max_pages,
         on_progress=on_progress,
         log=log or (lambda _msg: None),
+        **crawl_kwargs,
     )
 
 
@@ -461,18 +472,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     p = argparse.ArgumentParser(description="招投标信息抓取工具")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    p.add_argument("--site", default="cebpub", help="目标站点 ID")
-    p.add_argument("--keywords", nargs="+", default=DEFAULT_KEYWORDS)
-    # 不限定 choices：合法取值随 --site 变化（cebpub 四类 / ccgp 十类），
+    p.add_argument("--site", default="minmetals", help="目标站点 ID")
+    p.add_argument("--keywords", nargs="+", default=None,
+                   help="关键词；省略且未指定 --buyer 时使用站点默认关键词")
+    p.add_argument("--buyer", nargs="+", default=None,
+                   help="发布单位（可多个，按单位过滤；可单独使用）")
+    # 不限定 choices：合法取值随 --site 变化，
     # 最终由 normalize_business_types 按站点校验并给出提示。
     p.add_argument("--types", nargs="+", default=BUSINESS_TYPES,
-                   help="业务类型（cebpub: 招标公告/开标记录/评标公示/中标公告；"
-                        "ccgp: 全部/公开招标/询价公告/竞争性谈判/竞争性磋商/更正公告/中标公告 等）")
+                   help="业务类型（minmetals: 采购公告/采购结果/成交公告/招标公告/"
+                        "中标候选人公示/中标结果公告/澄清公告/资格预审）")
     p.add_argument("--date-start", default="")
     p.add_argument("--date-stop", default="")
-    p.add_argument("--no-strict-filter", action="store_true")
+    p.add_argument("--strict-filter", action="store_true",
+                   help="开启标题二次过滤（仅保留安全/密评相关，默认关闭）")
     p.add_argument("--page-size", type=int, default=50)
-    p.add_argument("--delay", type=float, default=0.8)
+    p.add_argument("--delay", type=float, default=0.0,
+                   help="请求间隔秒；省略（0）时使用站点默认间隔")
     p.add_argument("--max-pages", type=int, default=None)
     p.add_argument("-o", "--output-dir", type=Path, default=Path("output"))
     p.add_argument("--format", choices=("json", "csv", "both"), default="both")
@@ -482,16 +498,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main() -> int:
     from version import __version__
 
+    # Windows 控制台多为 GBK，强制 UTF-8 输出，避免中文/特殊符号崩溃
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     print(f"TenderCrawler v{__version__}", file=sys.stderr)
     args = build_arg_parser().parse_args()
     try:
+        keywords = args.keywords
+        if keywords is None:
+            # 未指定关键词时：有 --buyer 则只按单位抓，否则用站点默认词
+            keywords = [] if args.buyer else list(DEFAULT_KEYWORDS)
         records = run_crawl(
             site_id=args.site,
-            keywords=args.keywords,
+            keywords=keywords,
             business_types=args.types,
-            strict_filter=not args.no_strict_filter,
+            strict_filter=args.strict_filter,
             date_start=args.date_start,
             date_stop=args.date_stop,
+            buyer=args.buyer,
             max_pages=args.max_pages,
             page_size=args.page_size,
             delay=args.delay,

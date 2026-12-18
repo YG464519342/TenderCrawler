@@ -1,8 +1,8 @@
 ---
 name: tender-crawler
 description: >-
-  Runs TenderCrawler daily tender/bid crawls for cebpub and ccgp (China public
-  procurement sites), saves CSV/JSON, compares with previous snapshots, and
+  Runs TenderCrawler daily tender/bid crawls for minmetals (China Minmetals
+  supply-chain platform), saves CSV/JSON, compares with previous snapshots, and
   reports new/removed notices. Use when scheduling daily noon China-time crawls,
   OpenClaw cron jobs, tender-crawler automation, or 招投标定时抓取.
 metadata: {"openclaw":{"emoji":"📋","homepage":"https://github.com","requires":{"bins":["python"],"env":["TENDER_CRAWLER_HOME"]}}}
@@ -10,7 +10,7 @@ metadata: {"openclaw":{"emoji":"📋","homepage":"https://github.com","requires"
 
 # TenderCrawler 定时抓取
 
-对中国招标投标公共服务平台（`cebpub`）与中国政府采购网（`ccgp`）做关键词抓取，保存结果并与上次快照对比。
+对中国五矿集团供应链管理平台（`minmetals`）做关键词抓取，保存结果并与上次快照对比。
 
 ## 前置条件
 
@@ -27,7 +27,7 @@ python -m pip install -r requirements.txt
 |------|------|------|
 | `TENDER_CRAWLER_HOME` | 项目根目录（必填） | `C:/Users/me/TenderCrawler` |
 | `TENDER_CRAWLER_OUTPUT` | 输出目录 | `{TENDER_CRAWLER_HOME}/output` |
-| `TENDER_CRAWLER_SITES` | 站点列表 | `cebpub,ccgp` |
+| `TENDER_CRAWLER_SITES` | 站点列表 | `minmetals` |
 | `TENDER_CRAWLER_MAX_PAGES` | 每组合最多页数（建议定时任务设 2–5） | `3` |
 
 `{baseDir}` 为本技能目录；`{TENDER_CRAWLER_HOME}` 为上述环境变量。
@@ -112,13 +112,12 @@ openclaw skills install /path/to/TenderCrawler/openclaw/tender-crawler --global
 
 | 站点 | 业务类型 | 间隔 |
 |------|----------|------|
-| cebpub | 招标公告 | 0.8s |
-| ccgp | 公开招标、竞争性磋商、竞争性谈判、询价公告 | 3s（建议 max-pages 限制） |
+| minmetals | 采购公告、招标公告 | 6s（WAF 敏感，建议 max-pages 限制） |
 
 关键词来自 `sites/registry.py` 默认词 + 部分推荐词。详情见 [reference.md](reference.md)。
 
 ## 故障排查
 
-- **ccgp 超时/0 条**：增大间隔、`--max-pages 2`，或减少关键词（改 `scheduled_crawl.py` 或环境变量）
+- **minmetals 超时/0 条/非法请求**：增大间隔（≥6 秒）、`--max-pages 2`，或减少关键词（改 `scheduled_crawl.py` 或环境变量）
 - **isolated cron 找不到技能**：使用 `openclaw skills install --global`
 - **Python 找不到模块**：必须在 `TENDER_CRAWLER_HOME` 下执行，且已 `pip install -r requirements.txt`

@@ -36,6 +36,6 @@ echo   1. 编辑 openclaw.json，合并 %SKILL_DIR%\openclaw.config.example.json
 echo      将 TENDER_CRAWLER_HOME 改为: %TENDER_CRAWLER_HOME%
 echo   2. 在 OpenClaw 中让 Agent 执行 cron.add，使用:
 echo      %SKILL_DIR%\cron-job.example.json
-echo   3. 手动测试: python "%TENDER_CRAWLER_HOME%\scheduled_crawl.py" --max-pages 1 --sites cebpub
+echo   3. 手动测试: python "%TENDER_CRAWLER_HOME%\scheduled_crawl.py" --max-pages 1 --sites minmetals
 echo.
 pause

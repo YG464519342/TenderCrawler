@@ -10,11 +10,14 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+import requests
+from bs4 import BeautifulSoup
 from flask import Flask, jsonify, make_response, redirect, render_template, request, send_file
 
 from bulletin_detail import enrich_tender_announcements
 from compare import compare_with_previous, save_compare_json
 from crawler import normalize_business_types, records_to_dicts, run_crawl, save_csv, save_json
+from sites.minmetals_crypto import BASE as MINMETALS_BASE, MinmetalsCrypto
 from sites.registry import get_site
 from detail import (
     CEBPUB_DETAIL_ACTION,
@@ -27,6 +30,57 @@ app = Flask(__name__)
 OUTPUT_DIR = Path("output")
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+
+# 五矿公告正文查看（复用加密器，公钥/会话保持）
+_DETAIL_SESSION = requests.Session()
+_DETAIL_SESSION.headers.update(
+    {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": MINMETALS_BASE + "/open/home/purchase-info?tabIndex=0",
+        "X-Requested-With": "XMLHttpRequest",
+    }
+)
+_DETAIL_CRYPTO = MinmetalsCrypto(_DETAIL_SESSION)
+
+
+def sanitize_html(html: str) -> str:
+    """清理公告正文：移除脚本/事件/javascript: 链接，保留表格等结构。"""
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup(["script", "style", "iframe", "object", "embed", "link", "meta", "form"]):
+        tag.decompose()
+    for tag in soup.find_all(True):
+        for attr in list(tag.attrs):
+            low = attr.lower()
+            if low.startswith("on"):
+                del tag.attrs[attr]
+            elif low in ("href", "src") and str(tag.attrs[attr]).lower().startswith(
+                "javascript:"
+            ):
+                del tag.attrs[attr]
+    return str(soup)
+
+
+def get_minmetals_detail(rec: dict) -> dict:
+    """调用五矿详情接口，返回 obj（含正文 HTML）。"""
+    raw = (rec.get("business_keyword") or "").strip().lower()
+    route, _, lx = raw.partition(":")
+    if not lx:
+        lx, route = "cggg", "cgs"
+    _DETAIL_CRYPTO.warmup()
+    resp = _DETAIL_CRYPTO.post(
+        f"{MINMETALS_BASE}/open/homepage/{route}/{lx}",
+        {"id": rec.get("business_id")},
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if str(data.get("code")) not in ("0", "", None):
+        raise RuntimeError(data.get("message") or "平台返回失败")
+    return data.get("obj") or {}
 
 
 def _site_payload(site) -> dict:
@@ -85,14 +139,15 @@ def api_crawl():
     data = request.get_json(force=True) or {}
     site_id = (data.get("site_id") or "").strip()
     keywords = [k.strip() for k in (data.get("keywords") or []) if k.strip()]
+    buyer = [b.strip() for b in (data.get("buyer") or []) if b.strip()]
     business_types = [
         t.strip() for t in (data.get("business_types") or []) if t.strip()
     ]
 
     if not site_id:
         return jsonify({"error": "请选择目标网站"}), 400
-    if not keywords:
-        return jsonify({"error": "请至少填写一个关键词"}), 400
+    if not keywords and not buyer:
+        return jsonify({"error": "请至少填写一个关键词或发布单位"}), 400
     if not business_types:
         return jsonify({"error": "请至少选择一种业务类型"}), 400
 
@@ -150,9 +205,10 @@ def api_crawl():
                 site_id=site_id,
                 keywords=keywords,
                 business_types=business_types,
-                strict_filter=bool(data.get("strict_filter", True)),
+                strict_filter=False,
                 date_start=(data.get("date_start") or "").strip(),
                 date_stop=(data.get("date_stop") or "").strip(),
+                buyer=buyer or None,
                 max_pages=data.get("max_pages") or None,
                 page_size=int(data.get("page_size") or 50),
                 delay=float(data.get("delay") or 0),
@@ -375,6 +431,58 @@ def detail_open():
         rec=rec,
         detail_action=CEBPUB_DETAIL_ACTION,
         frame_detail_base=CEBPUB_FRAME_DETAIL,
+    )
+
+
+@app.get("/detail/view")
+def detail_view():
+    """站内正文页：调用五矿详情接口展示公告正文（无需登录五矿平台）。"""
+    job_id = (request.args.get("job_id") or "").strip()
+    index = request.args.get("index", type=int)
+    if not job_id or index is None:
+        return "缺少参数 job_id 或 index", 400
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+    if not job:
+        return "任务不存在或已过期，请重新抓取后再查看正文", 404
+    records = job.get("records") or []
+    if index < 0 or index >= len(records):
+        return "记录不存在", 404
+
+    rec = dict(records[index])
+    source = (rec.get("source_site") or "").strip()
+    if source != "minmetals":
+        portal = (rec.get("portal_url") or "").strip()
+        if portal.startswith("http"):
+            return redirect(portal)
+        return "该站点暂不支持站内正文", 400
+
+    try:
+        obj = get_minmetals_detail(rec)
+    except Exception as exc:  # noqa: BLE001
+        return render_template(
+            "detail_view.html", rec=rec, content="", meta={}, error=str(exc)
+        )
+
+    info = obj.get("info") or {}
+    content = (
+        obj.get("xxnr")
+        or info.get("zbsm")
+        or info.get("textContent")
+        or ""
+    )
+    meta = {
+        "project_name": info.get("xmmc") or rec.get("title") or "",
+        "unit": info.get("dwmc") or rec.get("platform") or "",
+        "release_date": obj.get("releaseDate") or "",
+        "purchase_mode": info.get("purchasemodedesc") or info.get("fsmc") or "",
+    }
+    return render_template(
+        "detail_view.html",
+        rec=rec,
+        content=sanitize_html(content),
+        meta=meta,
+        error=None,
     )
 
 

@@ -2,42 +2,38 @@
 
 [![版本](https://img.shields.io/badge/version-1.0.0-blue)](version.py)
 
-招投标信息抓取、对比与招标时间解析工具。支持 **Web 控制台**、**命令行** 与 **Windows 一键启动**（`start.bat`）。当前版本 **v1.0.0**（版本号见 `version.py`，命令行可用 `python crawler.py --version` 查看）。
+中国五矿集团供应链管理平台（`ec.minmetals.com.cn`）采购/招标信息抓取、对比与招标时间解析工具。支持 **Web 控制台**、**命令行** 与 **Windows 一键启动**（`start.bat`）。当前版本 **v1.0.0**（版本号见 `version.py`，命令行可用 `python crawler.py --version` 查看）。
 
-当前内置两个站点：**中国招标投标公共服务平台**（`cebpub`）、**中国政府采购网**（`ccgp`）。可按关键词检索公告，导出 CSV/JSON，自动与上一次同站点结果对比，并解析招标公告中的文件获取时间与投标截止时间。
+当前只内置一个站点：**中国五矿集团供应链管理平台**（`minmetals`）。可按关键词检索公告，导出 CSV/JSON，自动与上一次同站点结果对比，并解析招标公告的文件获取时间与投标截止时间。
 
 ## 支持站点
 
-| 项目 | `cebpub` | `ccgp` |
-|------|----------|--------|
-| 名称 | 中国招标投标公共服务平台 | 中国政府采购网 |
-| 门户 | [信息公开栏目](https://www.cebpubservice.com/ctpsp_iiss/searchbusinesstypebeforedooraction/getSearch.do) | [bxsearch](https://search.ccgp.gov.cn/bxsearch) |
-| 数据方式 | JSON API（`getStringMethod.do`） | HTML 列表解析 |
-| 业务类型 | 招标公告、开标记录、评标公示、中标公告 | 全部、公开招标、询价公告、竞争性谈判、竞争性磋商、更正公告、中标公告 |
-| 默认间隔 | 0.8 秒 | 3 秒（界面建议 ≥4 秒） |
-| 人机验证 | **VAPTCHA**：每会话仅首次查询免验证，翻页需验证码 | 频繁访问提示页 |
-| 详情打开 | `/detail/open` 中转页（明文 POST） | 公告直链 |
-| 招标时间解析 | `findDetail.do` 公告正文 | 详情页 HTML 正文 |
-| 列表字段 | 含公告发布时间、公告结束时间 | 含公告发布时间（结束时间视页面而定） |
+| 项目 | `minmetals` |
+|------|-------------|
+| 名称 | 中国五矿集团供应链管理平台 |
+| 门户 | [采购信息](https://ec.minmetals.com.cn/open/home/purchase-info?tabIndex=0) |
+| 数据方式 | JSON 接口（`cgxj/by-lx-page` 采购、`zbs/by-lx-page` 招标），SPA 页面 |
+| 业务类型 | 采购公告、采购结果、成交公告、招标公告、中标候选人公示、中标结果公告、澄清公告、资格预审 |
+| 默认间隔 | 6 秒（WAF 敏感，界面建议 ≥6 秒） |
+| 人机验证 | 无登录要求，但请求需签名 + RSA 加密；WAF 对高频敏感，连续请求会返回「非法请求」 |
+| 详情 | `cgs/<lx>`（采购）/ `zbs/<lx>`（招标），正文 + 结构化时间解析招标时间 |
+| 招标时间解析 | 已支持（正文提取「投标截止时间/文件获取时间」） |
 
-> **cebpub 验证码限制**：平台已对搜索接口启用 VAPTCHA 人机验证——每个会话只有首次查询免验证，同会话翻页、换关键词都会要求验证码。爬虫按「每个 关键词×业务类型 组合一个全新会话」获取各组合**首页**数据；翻页受限时自动保留首页结果并提示，连续多个组合首页都被要求验证码时提前结束并保留已抓结果。请控制关键词/业务类型数量与运行频率，避免被平台按 IP 限制。
-
-更多站点可在 `sites/registry.py` 注册扩展。
+> **WAF 限制**：平台对连续请求较敏感，过快会返回「非法请求」（非 JSON）。请保持 **≥6 秒** 间隔，避免同 IP 高频；出现「非法请求」时增大间隔或稍后重试。
 
 ## 推荐关键词
 
-内置 11 个推荐词（界面勾选或命令行传入）：
+默认关键词：**采购、招标**。
 
-- 信息安全风险评估、商用密码评估、商用密码应用安全性评估
-- 密码应用安全性评估、数据安全风险评估、网络安全等级保护测评、密评
-- 渗透测试、代码审计、代码扫描、漏洞扫描
+界面另提供安全类推荐词（勾选或命令行传入）：信息安全风险评估、商用密码评估、商用密码应用安全性评估、密码应用安全性评估、数据安全风险评估、网络安全等级保护测评、密评、渗透测试、代码审计、代码扫描、漏洞扫描。
 
-默认开启**标题二次过滤**，仅保留与上述安全/密评相关分类匹配的标题；可用 `--no-strict-filter` 关闭。
+**标题二次过滤默认关闭**（该过滤仅保留与上述安全/密评相关分类匹配的标题）。如需只关注安全/密评类公告，可在 Web 勾选「标题二次过滤」，或 CLI 加 `--strict-filter`。
 
 ## 环境
 
 - Python 3.10+
-- 依赖：`requests`、`flask`、`beautifulsoup4`（见 `requirements.txt`）
+- 依赖：`requests`、`flask`、`beautifulsoup4`、`cryptography`（见 `requirements.txt`）
+- RSA 加密由 `cryptography` 完成，**无需系统 openssl**，`pip install -r requirements.txt` 即可部署。
 
 ```bash
 pip install -r requirements.txt
@@ -68,16 +64,18 @@ python app.py
 
 浏览器打开 http://127.0.0.1:5000 ，可：
 
-- 选择目标网站（cebpub / ccgp）、关键词、业务类型（全选/取消全选）
+- 选择关键词、业务类型（全选/取消全选）
 - 设置日期范围、请求间隔、最多页数
 - 查看实时进度与结果表格；标题跳转公告详情
 - 下载 CSV / JSON
+
+建议配置：关键词勾选 **采购/招标**（也可在「发布单位」按行填写单位名，如「中冶天工」），间隔 **6–8 秒**；标题二次过滤默认关闭。
 
 结果区三个标签页：
 
 | 标签 | 说明 |
 |------|------|
-| **全部结果** | 抓取列表，含公告发布时间、公告结束时间 |
+| **全部结果** | 抓取列表，含公告发布时间 |
 | **对比分析** | 与同站点上一次快照对比，展示新增/消失/未变 |
 | **招标时间** | 自动解析招标类公告的**招标文件获取时间**、**投标/递交截止时间** |
 
@@ -86,24 +84,29 @@ python app.py
 ## 命令行
 
 ```bash
-# 默认 cebpub：多组关键词 × 四类业务，输出 CSV + JSON，并自动对比
+# 默认站点 minmetals：关键词 采购/招标 × 全部业务类型，输出 CSV + JSON 并自动对比
 python crawler.py
 
-# 仅抓招标公告，限制日期
-python crawler.py --types 招标公告 --date-start 2026-01-01
+# 只抓采购公告，限制页数（标题过滤默认关闭）
+python crawler.py --keywords 采购 --types 采购公告 --max-pages 1
 
-# 中国政府采购网（建议 --delay 4 以上）
-python crawler.py --site ccgp --keywords 商用密码评估 --types 公开招标 --delay 4 --max-pages 2
+# 抓招标公告
+python crawler.py --keywords 招标 --types 招标公告 --delay 8
 
-# 自定义关键词、调试（每组合最多 1 页）
-python crawler.py --keywords 商用密码评估 渗透测试 --max-pages 1
+# 只按发布单位抓（不填关键词）
+python crawler.py --buyer 中冶天工 --types 招标公告 --max-pages 1
 
-# 关闭标题二次过滤
-python crawler.py --no-strict-filter
+# 关键词 + 单位组合过滤
+python crawler.py --keywords 采购 --buyer 中冶天工 --types 采购公告
+
+# 只看安全/密评类（开启标题二次过滤）
+python crawler.py --strict-filter
 
 # 仅输出 JSON
 python crawler.py --format json
 ```
+
+> `--delay` 省略（0）时使用站点默认间隔（五矿 6 秒）。
 
 ## 输出文件
 
@@ -111,10 +114,10 @@ python crawler.py --format json
 
 | 文件 | 来源 | 示例 |
 |------|------|------|
-| `web_{站点}_{时间}.json/.csv` | Web 控制台 | `web_cebpub_20260605_115135.json` |
-| `tenders_{站点}_{时间}.json/.csv` | 命令行 | `tenders_cebpub_20260602_092015.json` |
-| `compare_{站点}_{时间}.json` | 自动对比 | `compare_cebpub_20260605_115135.json` |
-| `bulletin_{站点}_{时间}.json` | 招标时间解析 | `bulletin_cebpub_20260605_190041.json` |
+| `web_{站点}_{时间}.json/.csv` | Web 控制台 | `web_minmetals_20261210_115135.json` |
+| `tenders_{站点}_{时间}.json/.csv` | 命令行 | `tenders_minmetals_20261210_092015.json` |
+| `compare_{站点}_{时间}.json` | 自动对比 | `compare_minmetals_20261210_115135.json` |
+| `bulletin_{站点}_{时间}.json` | 招标时间解析 | `bulletin_minmetals_20261210_190041.json` |
 
 ## 结果对比
 
@@ -130,65 +133,58 @@ from compare import compare_with_previous, format_compare_report
 
 result = compare_with_previous(
     Path("output"),
-    site_id="cebpub",
-    current_json_path=Path("output/web_cebpub_20260605_115135.json"),
+    site_id="minmetals",
+    current_json_path=Path("output/web_minmetals_20261210_115135.json"),
 )
 print(format_compare_report(result))
 ```
 
 ## 招标时间解析
 
-逻辑见 `bulletin_detail.py`，针对招标类公告（如「招标公告」「公开招标」「竞争性磋商」等）：
+逻辑见 `bulletin_detail.py`，针对招标类公告：
 
-| 站点 | 数据来源 | 提取字段 |
-|------|----------|----------|
-| cebpub | `SecondaryAction/findDetail.do` | 文件发售/获取时间、递交截止时间 |
-| ccgp | 公告详情页 HTML | 获取招标文件时间、投标截止时间 |
+| 数据来源 | 提取字段 |
+|----------|----------|
+| 详情接口 `zbs/<lx>`（招标）/ `cgs/<lx>`（采购） | 文件获取时间、投标/递交截止时间 |
 
-正文格式因平台/项目而异，部分公告可能显示「未识别」，可手动「重新抓取招标时间」。
+正文格式因项目而异，部分公告可能显示「未识别」，可手动「重新抓取招标时间」。
 
 ## 抓取逻辑
 
-**cebpub**
+**minmetals（中国五矿集团供应链管理平台）**
 
-1. 每个「关键词 × 业务类型」组合使用独立会话调用 `getStringMethod.do`（平台每会话仅首次查询免 VAPTCHA 验证，全程使用 https——http 会被 301 重定向且 POST 被降级为 GET）。
-2. 翻页被要求验证码时保留该组合首页数据并提示；确认翻页受限后后续组合自动只抓首页；连续多个组合首页即被要求验证码时提前结束，保留已抓结果。
-3. 按 `businessId + businessType` 去重。
-4. 列表含 `receiveTime`（公告发布时间）、`bulletinEndTime`（公告结束时间）。
-
-**ccgp**
-
-1. 解析 `.vT-srch-result-list-bid` 列表，按关键词与类型检索。
-2. 详情 URL 写入 `portal_url`，标题直链打开。
-3. 默认超时较长，HTTPS 优先，内置重试。
+1. 列表接口 `POST /open/homepage/cgxj/by-lx-page`（采购）或 `zbs/by-lx-page`（招标），参数含 `lx`（类型代码）与 `pageIndex`。
+2. 每个请求需：`POST /open/homepage/public` 取 RSA 公钥 → `sign = md5(JSON.stringify(param))` → `{...param, sign, timeStamp}` 经 RSA PKCS#1 v1.5 分段加密 → POST `{"param": <密文>}`。
+3. 分页 `numPerPage=50`、`pageNum` 恒为 0，以「返回空列表或不足一页」终止翻页。
+4. WAF 敏感：异常时退避重试；建议间隔 ≥6 秒。
+5. 字段映射：`mc`→标题、`bm`→编号、`rq`→发布时间、`dwmc`→单位、`businessclassification`→行业。
 
 ## 项目结构
 
 ```
 TenderCrawler/
 ├── app.py              # Flask Web 服务
-├── crawler.py          # 爬虫入口与 CLI
+├── crawler.py          # 爬虫入口与 CLI（含 cebpub 兼容代码，未注册）
 ├── compare.py          # 快照对比
-├── bulletin_detail.py  # 招标公告时间解析
+├── bulletin_detail.py  # 招标时间解析
 ├── records.py          # 记录结构与标题分类
-├── detail.py           # cebpub 详情页参数
+├── detail.py           # cebpub 详情页参数（历史保留）
 ├── http_utils.py       # JSON 响应解析
 ├── start.bat           # Windows 一键启动 Web
-├── scheduled_crawl.py  # OpenClaw / cron 定时抓取入口
-├── openclaw/
-│   ├── install-skill.bat
-│   └── tender-crawler/ # OpenClaw 技能包（SKILL.md + cron 示例）
+├── scheduled_crawl.py  # 定时抓取入口
 ├── sites/
-│   ├── registry.py     # 站点注册（cebpub / ccgp）
-│   └── ccgp_crawler.py
+│   ├── registry.py          # 站点注册（当前仅 minmetals）
+│   ├── minmetals_crawler.py # 五矿抓取
+│   ├── minmetals_crypto.py  # 五矿签名 / RSA 分段加密
+│   └── ccgp_crawler.py      # 历史保留（未注册）
 ├── templates/          # Web 页面
 └── output/             # 抓取结果（git 忽略）
 ```
 
 ## 说明
 
-- 请合理设置请求间隔，**ccgp 建议 ≥4 秒**，避免限流或超时。
-- 导出含 `business_id`、`tender_project_code`、`portal_url`、`publish_time`、`end_time` 等字段。
+- 请合理设置请求间隔（**≥6 秒**），避免限流或超时。
+- 导出含 `business_id`、`tender_project_code`、`portal_url`、`publish_time` 等字段。
 - 仅供个人学习与信息汇总，请遵守各平台使用条款与相关法律法规。
 
 ## OpenClaw 技能包（每日 12:00 定时抓取）
@@ -215,7 +211,7 @@ python scheduled_crawl.py --max-pages 3 --json-summary
 python openclaw/tender-crawler/scripts/run_daily_crawl.py
 ```
 
-定时任务依次抓取 **cebpub + ccgp**，输出 `cron_{站点}_{时间}.csv/json` 及对比报告。详见技能内 `SKILL.md`。
+定时任务默认抓取 **minmetals**，输出 `cron_{站点}_{时间}.csv/json` 及对比报告。详见技能内 `SKILL.md`。
 
 ## 版本记录
 
@@ -223,9 +219,4 @@ python openclaw/tender-crawler/scripts/run_daily_crawl.py
 
 ### v1.0.0（2026-11-02）
 
-- 修复：cebpub 全站迁移 HTTPS 导致搜索接口返回 `success:false`（http 301 重定向使 POST 被降级为 GET、请求参数丢失），全部接口地址改为 `https://`。
-- 适配：cebpub 搜索接口启用 VAPTCHA 人机验证（每会话仅首次查询免验证）——爬虫按「每个 关键词×业务类型 组合一个全新会话」抓取各组合首页；翻页被要求验证码时保留首页数据并提示，连续多个组合首页受阻时提前结束并保留已抓结果。
-- 修复：cebpub 详情页 `showDetails.do` 新流程不再使用 DES 加密参数（官网已注释加密并改为明文 + VAPTCHA），中转页同步改为明文 POST，解决详情页显示「暂无详细数据」的问题。
-- 修复：CLI `--types` 限定 cebpub 业务类型导致 `--site ccgp` 时合法参数被拒，改为按站点动态校验。
-- 改进：`http_utils` 增加「POST 被重定向降级为 GET」的诊断提示；cebpub 请求遇连接重置自动退避重试。
-- 新增：版本号体系（`version.py`），CLI `--version`、Web 控制台页头与启动日志展示版本。
+- 首个声明版本。

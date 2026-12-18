@@ -35,59 +35,34 @@ SHARED_KEYWORDS = (
 )
 
 
-# 注意：必须使用 https。站点已将 http 301 重定向到 https，
-# requests 跟随 301 时会把 POST 降级为 GET，导致查询参数丢失、返回 success:false。
-CEBPUB_BASE = "https://www.cebpubservice.com/ctpsp_iiss"
-
 SITES: dict[str, SiteConfig] = {
-    "cebpub": SiteConfig(
-        id="cebpub",
-        name="中国招标投标公共服务平台",
+    "minmetals": SiteConfig(
+        id="minmetals",
+        name="中国五矿集团供应链管理平台",
         description=(
-            "信息公开 JSON 接口（getStringMethod.do）；"
-            "业务类型：招标公告、开标记录、评标公示、中标公告；"
-            "默认间隔 0.8 秒；详情经加密中转页打开；"
-            "支持结果对比与招标时间解析"
+            "中国五矿集团供应链管理平台（ec.minmetals.com.cn）；"
+            "接口需 md5 签名 + RSA 分段加密（基于 cryptography）；"
+            "业务类型：采购公告/采购结果/成交公告/招标公告/中标候选人公示/"
+            "中标结果公告/澄清公告/资格预审；WAF 敏感，建议间隔 ≥6 秒；"
+            "已支持招标时间解析"
         ),
-        portal_url=f"{CEBPUB_BASE}/searchbusinesstypebeforedooraction/getSearch.do",
-        search_api=f"{CEBPUB_BASE}/searchbusinesstypebeforedooraction/getStringMethod.do",
-        default_keywords=(
-            "信息安全风险评估",
-            "商用密码评估",
-        ),
-        suggested_keywords=SHARED_KEYWORDS,
-        business_types=("招标公告", "开标记录", "评标公示", "中标公告"),
-        adapter="cebpub",
-        default_delay=0.8,
-    ),
-    "ccgp": SiteConfig(
-        id="ccgp",
-        name="中国政府采购网",
-        description=(
-            "HTML 列表检索（search.ccgp.gov.cn/bxsearch）；"
-            "业务类型：全部、公开招标、询价公告等；"
-            "响应慢、易限流，建议间隔 ≥4 秒；详情页直链；"
-            "支持结果对比与招标时间解析"
-        ),
-        portal_url="https://search.ccgp.gov.cn/bxsearch",
-        search_api="https://search.ccgp.gov.cn/bxsearch",
-        default_keywords=(
-            "信息安全风险评估",
-            "商用密码评估",
-            "渗透测试",
-        ),
-        suggested_keywords=SHARED_KEYWORDS,
+        portal_url="https://ec.minmetals.com.cn/open/home/purchase-info?tabIndex=0",
+        search_api="https://ec.minmetals.com.cn/open/homepage/cgxj/by-lx-page",
+        default_keywords=("采购", "招标"),
+        # 默认词一并加入推荐列表，保证前端展示且默认勾选
+        suggested_keywords=("采购", "招标", *SHARED_KEYWORDS),
         business_types=(
-            "全部",
-            "公开招标",
-            "询价公告",
-            "竞争性谈判",
-            "竞争性磋商",
-            "更正公告",
-            "中标公告",
+            "采购公告",
+            "采购结果",
+            "成交公告",
+            "招标公告",
+            "中标候选人公示",
+            "中标结果公告",
+            "澄清公告",
+            "资格预审",
         ),
-        adapter="ccgp",
-        default_delay=3.0,
+        adapter="minmetals",
+        default_delay=6.0,
     ),
 }
 

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ rec.title or "公告正文" }} — TenderCrawler</title>
+  <style>
+    :root {
+      --bg: #0f1419; --panel: #161b22; --text: #e6edf3;
+      --muted: #8ba3be; --accent: #3b82f6; --border: #2a3139; --danger: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .head a { color: var(--accent); text-decoration: none; font-size: .9rem; }
+    .head a:hover { text-decoration: underline; }
+    h1 { font-size: 1.3rem; line-height: 1.5; margin: 0 0 12px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: .85rem; margin-bottom: 20px; }
+    .meta b { color: var(--text); font-weight: 600; }
+    .content {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 20px 22px; line-height: 1.75; overflow-x: auto; word-break: break-word;
+    }
+    .content table { border-collapse: collapse; margin: 8px 0; }
+    .content td, .content th { border: 1px solid var(--border); padding: 4px 8px; }
+    .content img { max-width: 100%; }
+    .error {
+      background: #2a1618; border: 1px solid #5a2020; color: var(--danger);
+      padding: 14px 16px; border-radius: 8px; line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <a href="/">← 返回控制台</a>
+      {% if rec.portal_url %}
+      <a href="{{ rec.portal_url }}" target="_blank" rel="noopener">查看原站公告 ↗</a>
+      {% endif %}
+    </div>
+
+    <h1>{{ rec.title or "（无标题）" }}</h1>
+    <div class="meta">
+      <span>类型：<b>{{ rec.business_type or "—" }}</b></span>
+      <span>单位：<b>{{ meta.unit or rec.platform or "—" }}</b></span>
+      <span>发布时间：<b>{{ rec.publish_time or meta.release_date or "—" }}</b></span>
+      <span>编号：<b>{{ rec.business_id or "—" }}</b></span>
+      {% if meta.purchase_mode %}<span>采购方式：<b>{{ meta.purchase_mode }}</b></span>{% endif %}
+    </div>
+
+    {% if error %}
+      <div class="error">正文获取失败：{{ error }}<br />可点击右上角「查看原站公告」前往平台查看。</div>
+    {% else %}
+      <div class="content">{{ content | safe }}</div>
+    {% endif %}
+  </div>
+</body>
+</html>

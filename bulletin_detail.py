@@ -41,8 +41,12 @@ USER_AGENT = (
 )
 
 DATE_TIME_FRAGMENT = (
-    r"\d{4}年\d{1,2}月\d{1,2}日"
-    r"(?:\d{1,2}[:：时]\d{1,2}[:：分](?:\d{1,2}秒)?)?"
+    # 支持「2026年12月18日」「2026/12/17」「2026-12-18」，可选时分；
+    # 并容忍 HTML 提取后数字之间的空格（如「2026年12月 18 日」）
+    r"\d{4}\s*(?:年\s*\d{1,2}\s*月\s*\d{1,2}\s*日"
+    r"|[/-]\s*\d{1,2}\s*[/-]\s*\d{1,2}\s*日?)"
+    # 时间支持「10:00」「9时30分」「10:00:30」等 1~2 个分隔符
+    r"(?:\s*\d{1,2}\s*(?:[:：时]\s*\d{1,2}\s*){1,2}\s*秒?)?"
 )
 DATE_RANGE = rf"({DATE_TIME_FRAGMENT}\s*至\s*{DATE_TIME_FRAGMENT})"
 
@@ -50,7 +54,7 @@ DOC_GET_PATTERNS: list[re.Pattern[str]] = [
     re.compile(rf"文件发售时间[：:\s]*【([^】]+)】", re.I),
     re.compile(rf"获取招标文件[^。]{{0,40}}?【([^】]+)】", re.I),
     re.compile(rf"招标文件[^。]{{0,40}}?(?:获取|发售)[^。]{{0,30}}?时间[：:\s]*【([^】]+)】", re.I),
-    re.compile(rf"文件(?:获取|发售)[^。]{{0,20}}?时间[：:\s]*({DATE_RANGE}[^。]{{0,20}})", re.I),
+    re.compile(rf"文件(?:获取|发售)[^。]{{0,20}}?时间[：:\s]*({DATE_RANGE})", re.I),
     re.compile(
         r"获取招标文件[^。\n]{0,30}?时间[：:\s]*([^\n。；;]{6,120})",
         re.I,
@@ -92,6 +96,14 @@ def html_to_text(content: str) -> str:
 def _clean_extracted(value: str) -> str:
     value = html.unescape(value or "").strip()
     value = re.sub(r"\s+", " ", value)
+    # 去掉中文与中文/数字之间的多余空格（如「2026年12月 18 日」），
+    # 保留数字之间的空格（如「2026/12/17 10:00」）。
+    value = re.sub(
+        r"(?<=[一-鿿])\s+(?=[一-鿿0-9])"
+        r"|(?<=[一-鿿0-9])\s+(?=[一-鿿])",
+        "",
+        value,
+    )
     value = value.strip("：:，,；;。.")
     if len(value) > 160:
         value = value[:160] + "…"
@@ -138,6 +150,7 @@ class BulletinDetailFetcher:
             }
         )
         self._cebpub_ready = False
+        self._minmetals_crypto = None
 
     def _sleep(self) -> None:
         if self.delay_seconds > 0:
@@ -205,10 +218,55 @@ class BulletinDetailFetcher:
             return block.get_text(separator="", strip=False)
         return soup.get_text(separator="", strip=False)
 
+    def fetch_minetals_text(self, rec: dict) -> str:
+        """五矿详情：接口为 /open/homepage/<route>/<lx>，正文取 obj.xxnr / info.zbsm。"""
+        from sites.minmetals_crypto import BASE, MinmetalsCrypto
+
+        bm = str(rec.get("business_id") or "").strip()
+        if not bm:
+            raise RuntimeError("缺少公告编号")
+        raw = str(rec.get("business_keyword") or "").strip().lower()
+        route, _, lx = raw.partition(":")
+        if not lx:
+            lx, route = "cggg", "cgs"
+        # 五矿 WAF 对缺少 Referer / X-Requested-With 的请求更敏感
+        self.session.headers.update(
+            {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": BASE + "/open/home/purchase-info?tabIndex=0",
+                "X-Requested-With": "XMLHttpRequest",
+            }
+        )
+        if self._minmetals_crypto is None:
+            self._minmetals_crypto = MinmetalsCrypto(
+                self.session, timeout=self.timeout
+            )
+        crypto = self._minmetals_crypto
+        crypto.warmup()
+        resp = crypto.post(f"{BASE}/open/homepage/{route}/{lx}", {"id": bm})
+        resp.raise_for_status()
+        data = resp.json()
+        if str(data.get("code")) not in ("0", "", None):
+            raise RuntimeError(data.get("message") or "平台返回失败")
+        obj = data.get("obj") or {}
+        info = obj.get("info") or {}
+        parts = [
+            obj.get("xxnr") or "",
+            info.get("zbsm") or "",
+            info.get("textContent") or "",
+            info.get("zlbz") or "",
+        ]
+        text = "\n".join(p for p in parts if p)
+        if not text:
+            raise RuntimeError("公告正文为空")
+        return text
+
     def fetch_record(self, rec: dict) -> dict[str, str]:
         source_site = (rec.get("source_site") or "cebpub").strip()
         if source_site == "ccgp":
             text = self.fetch_ccgp_text(rec)
+        elif source_site == "minmetals":
+            text = self.fetch_minetals_text(rec)
         else:
             text = self.fetch_cebpub_text(rec)
         return parse_bulletin_times(text)

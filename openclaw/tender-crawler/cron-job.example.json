@@ -1,6 +1,6 @@
 {
   "name": "tender-crawler-daily-noon",
-  "description": "每天北京时间 12:00 抓取 cebpub + ccgp 招投标公告并对比上次结果",
+  "description": "每天北京时间 12:00 抓取五矿（minmetals）招投标公告并对比上次结果",
   "enabled": true,
   "schedule": {
     "kind": "cron",

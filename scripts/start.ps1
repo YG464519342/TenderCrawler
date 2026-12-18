@@ -68,7 +68,7 @@ try {
     Write-Host $bannerTitle
     Write-Host "========================================"
     Write-Host ""
-    Write-Host "Sites: cebpub | ccgp (ccgp delay >= 4s recommended)"
+    Write-Host "Site: minmetals (delay >= 6s recommended)"
     Write-Host "Features: crawl / compare / tender schedule times"
     Write-Host ""
 

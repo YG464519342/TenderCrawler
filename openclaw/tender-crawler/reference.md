@@ -31,7 +31,7 @@ cron.add < cron-job.example.json 的内容>
 ## 自定义站点或页数
 
 ```bash
-export TENDER_CRAWLER_SITES=cebpub
+export TENDER_CRAWLER_SITES=minmetals
 export TENDER_CRAWLER_MAX_PAGES=5
 python scheduled_crawl.py --json-summary
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""定时抓取入口：依次爬取 cebpub / ccgp，保存 CSV/JSON 并生成对比报告。"""
+"""定时抓取入口：抓取 minmetals，保存 CSV/JSON 并生成对比报告。"""
 
 from __future__ import annotations
 
@@ -20,15 +20,13 @@ def _parse_sites(raw: str) -> list[str]:
     unknown = [s for s in ids if s not in SITES]
     if unknown:
         raise ValueError(f"未知站点: {', '.join(unknown)}")
-    return ids or ["cebpub", "ccgp"]
+    return ids or ["minmetals"]
 
 
 def _site_types(site_id: str) -> list[str]:
     site = get_site(site_id)
-    if site_id == "cebpub":
-        return ["招标公告"]
-    if site_id == "ccgp":
-        return ["公开招标", "竞争性磋商", "竞争性谈判", "询价公告"]
+    if site_id == "minmetals":
+        return ["采购公告", "招标公告"]
     return list(site.business_types[:2])
 
 
@@ -43,6 +41,7 @@ def crawl_site(
     output_dir: Path,
     max_pages: int | None,
     strict_filter: bool,
+    buyer: list[str] | None = None,
     prefix: str = "cron",
 ) -> dict:
     site = get_site(site_id)
@@ -55,8 +54,9 @@ def crawl_site(
         keywords=keywords,
         business_types=business_types,
         strict_filter=strict_filter,
+        buyer=buyer,
         max_pages=max_pages,
-        delay=site.default_delay if site_id == "ccgp" else max(site.default_delay, 0.8),
+        delay=site.default_delay,
         log=lambda msg: print(f"[{site_id}] {msg}", file=sys.stderr),
     )
 
@@ -95,11 +95,11 @@ def _default_max_pages() -> int | None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="TenderCrawler 定时抓取（cebpub + ccgp）")
+    p = argparse.ArgumentParser(description="TenderCrawler 定时抓取（minmetals）")
     p.add_argument(
         "--sites",
-        default=os.environ.get("TENDER_CRAWLER_SITES", "cebpub,ccgp"),
-        help="逗号分隔站点 ID，默认 cebpub,ccgp",
+        default=os.environ.get("TENDER_CRAWLER_SITES", "minmetals"),
+        help="逗号分隔站点 ID，默认 minmetals",
     )
     p.add_argument(
         "-o",
@@ -113,7 +113,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=_default_max_pages(),
         help="每组合最多页数，省略则不限",
     )
-    p.add_argument("--no-strict-filter", action="store_true")
+    p.add_argument("--strict-filter", action="store_true",
+                   help="开启标题二次过滤（仅保留安全/密评相关，默认关闭）")
+    p.add_argument("--buyer", nargs="+", default=None,
+                   help="发布单位（可多个，按单位过滤）")
     p.add_argument(
         "--prefix",
         default=os.environ.get("TENDER_CRAWLER_PREFIX", "cron"),
@@ -142,7 +145,8 @@ def main() -> int:
                 site_id,
                 output_dir=args.output_dir,
                 max_pages=args.max_pages,
-                strict_filter=not args.no_strict_filter,
+                strict_filter=args.strict_filter,
+                buyer=args.buyer,
                 prefix=args.prefix,
             )
             results.append(result)
